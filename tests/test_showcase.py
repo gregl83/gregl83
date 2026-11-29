@@ -22,6 +22,14 @@ def summary(p):
             'evidence': [{'path': 'README.md', 'quote': p['documents'][0]['text']}]}
 
 
+def model_summary(p):
+    item = summary(p)
+    del item['repo']
+    del item['evidence']
+    item['passage_ids'] = [f'{p["repo"]}#1']
+    return item
+
+
 class ShowcaseTests(unittest.TestCase):
     def test_cache_and_source_change(self):
         p = project()
@@ -75,8 +83,7 @@ class ShowcaseTests(unittest.TestCase):
         import httpx
         from google import genai
         projects = [project(f'org/project-{i}') for i in range(12)]
-        expected = {p['repo']: {k: v for k, v in summary(p).items() if k != 'repo'}
-                    for p in projects}
+        expected = {p['repo']: model_summary(p) for p in projects}
         real_client = genai.Client
         requests = []
         body = {'projects': expected}
@@ -118,10 +125,9 @@ class ShowcaseTests(unittest.TestCase):
         import httpx
         from google import genai
         projects = [project('org/good'), project('org/long')]
-        original = {p['repo']: {k: v for k, v in summary(p).items() if k != 'repo'}
-                    for p in projects}
+        original = {p['repo']: model_summary(p) for p in projects}
         original['org/long']['summary'] = 'x' * 121
-        corrected = {k: v for k, v in summary(projects[1]).items() if k != 'repo'}
+        corrected = model_summary(projects[1])
         requests = []
         real_client = genai.Client
         repair_succeeds = True
@@ -215,6 +221,29 @@ class ShowcaseTests(unittest.TestCase):
         entries['user/weak']['summary']['substance'] = 2
         with self.assertRaises(ValueError):
             s.choose(projects, {'entries': entries})
+
+    def test_passage_evidence_uses_verbatim_text_and_rejects_foreign_ids(self):
+        p = project(text='An exact passage.\nWrapped text stays exact.\n\n' + 'word ' * 100)
+        passages = s.source_passages(p)
+        first = 'user/engine#1'
+        self.assertEqual(s.resolve_evidence([first], passages), [
+            {'path': 'README.md', 'quote': 'An exact passage.\nWrapped text stays exact.'}])
+        for passage in passages.values():
+            self.assertLessEqual(len(passage['quote']), 300)
+            self.assertIn(passage['quote'], p['documents'][0]['text'])
+        for ids in (['other/repo#1'], ['user/engine#999'], [first, first], []):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                s.resolve_evidence(ids, passages)
+
+    def test_legacy_reviewed_entry_returns_to_generation(self):
+        p = project(s.FEATURED_REPO)
+        old = {'entries': {p['repo']: {'fingerprint': s.fingerprint(p, 'model'),
+                                      'summary': summary(p), 'reviewed': True}}}
+        with patch.object(s, 'generate', return_value=[summary(p)]) as model:
+            cache, changed = s.summarize([p], old, 'model', model)
+            model.assert_called_once_with([p], 'model')
+        self.assertEqual(changed, 1)
+        self.assertNotIn('reviewed', cache['entries'][p['repo']])
 
     def test_featured_project_first_with_four_by_default_and_no_quality_bypass(self):
         projects = [project(f'user/{name}') for name in ('a', 'b', 'c', 'd')]

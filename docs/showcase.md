@@ -19,7 +19,8 @@ AI produces text only. No image-generation API is called.
    This is a bounded documentation review, not a comprehensive code audit. Changes
    outside those excerpts do not trigger regeneration.
 4. Hash supplied content, description, model, and prompt policy. Unchanged content
-   reuses its cached summary even if a new commit only changes unrelated files.
+   reuses its cached summary even if a new commit only changes unrelated files. The
+   passage-ID prompt change refreshes existing summaries and cached rejections once.
 5. Send all changed candidates in **one initial request**, with at most one
    correction request containing only invalid summaries. No transport retries.
    Save raw responses as review artifacts before validation. At most
@@ -29,7 +30,10 @@ AI produces text only. No image-generation API is called.
 6. Validate ASCII text, title <=26 characters, summary targeted at 55-80 characters
    (120-character safety bound), combined title/summary fitting four lines in both layouts, no hiring
    or employer-targeting copy, no numeric/comparative claims in short summaries,
-   ranking scores, and exact evidence quotes from supplied documents. Invalid
+   and ranking scores. Gemini selects IDs from the supplied passages for each
+   repository. The pipeline checks those IDs and attaches the original excerpts
+   and commit-specific links. This verifies provenance. Whether an excerpt supports
+   the claim remains a matter of review. Invalid
    candidates get one targeted correction attempt, then are excluded if still
    invalid. Text is never silently truncated. Batch/transport failures stop the job.
 7. Feature Agent Vigilo first when it passes validation and the scoring thresholds.
@@ -48,8 +52,8 @@ AI produces text only. No image-generation API is called.
 
 Public summaries describe project capabilities, not personal authorship or
 employment ambitions. Evidence quotes and immutable source URLs appear in release
-notes and `showcase.json`. Exact-quote validation proves the source contains the
-quote; it cannot prove that a model's paraphrase is fully entailed. Inspect the
+notes and `showcase.json`. The pipeline verifies that the excerpts came from the
+repository. Inspect the
 initial output and adjust the prompt if it overstates a claim. Performance metrics
 are intentionally left to linked documentation where methodology can be explained.
 

@@ -130,14 +130,39 @@ def validate_summary(item, project):
     return item
 
 
+def source_passages(project):
+    """Assign repository-scoped IDs to verbatim, bounded source excerpts."""
+    passages = {}
+    for doc in project['documents']:
+        for paragraph in re.split(r'\r?\n[ \t]*\r?\n', doc['text']):
+            remaining = paragraph.strip()
+            while remaining:
+                end = min(len(remaining), 300)
+                if end < len(remaining):
+                    boundaries = list(re.finditer(r'\s+', remaining[:end]))
+                    if boundaries and boundaries[-1].start() >= 12:
+                        end = boundaries[-1].start()
+                quote = remaining[:end].rstrip()
+                remaining = remaining[end:].lstrip()
+                if len(quote) >= 12:
+                    passage_id = f'{project["repo"]}#{len(passages) + 1}'
+                    passages[passage_id] = {'path': doc['path'], 'quote': quote}
+    return passages
+
+
+def resolve_evidence(passage_ids, passages):
+    if not 1 <= len(passage_ids) <= 2 or len(set(passage_ids)) != len(passage_ids):
+        raise ValueError('Select one or two distinct passage IDs')
+    for passage_id in passage_ids:
+        if passage_id not in passages:
+            raise ValueError(f'Unknown passage ID for this repository: {passage_id}')
+    return [passages[passage_id] for passage_id in passage_ids]
+
+
 def generate(changed, model, *, output=None, feedback=None):
     from google import genai
     from google.genai import types
     from pydantic import BaseModel, Field, create_model
-
-    class Evidence(BaseModel):
-        path: str
-        quote: str
 
     class Summary(BaseModel):
         title: str = Field(max_length=26)
@@ -145,7 +170,7 @@ def generate(changed, model, *, output=None, feedback=None):
         relevance: int = Field(ge=0, le=5)
         substance: int = Field(ge=0, le=5)
         evidence_strength: int = Field(ge=0, le=5)
-        evidence: list[Evidence]
+        passage_ids: list[str] = Field(min_length=1, max_length=2)
 
     # Required object keys enforce coverage and preserve exact repository identity.
     # An unconstrained list allowed omissions, duplicates, and renamed repos.
@@ -158,14 +183,17 @@ def generate(changed, model, *, output=None, feedback=None):
     if not os.environ.get('GOOGLE_API_KEY'):
         raise ValueError('GOOGLE_API_KEY is required for changed summaries. Set it in the environment or repository .env; never paste it into logs.')
     # One initial request and at most one targeted repair; no transport retries.
+    passages = {p['repo']: source_passages(p) for p in changed}
     payload = [{'repo': p['repo'], 'description': p['description'],
                 'organization': p.get('organization'),
-                'documents': [{'path': d['path'], 'text': d['text']} for d in p['documents']]} for p in changed]
+                'passages': [{'id': passage_id, 'path': source['path'], 'text': source['quote']}
+                             for passage_id, source in passages[p['repo']].items()]}
+               for p in changed]
     if feedback:
         payload = {'repositories': payload, 'corrections': feedback,
                    'instruction': 'Correct these rejected summaries. Aim for 55-80 summary '
                                   'characters, shorter if needed to fit four mobile lines '
-                                  'including the title. Preserve exact source evidence.'}
+                                  'including the title. Select supporting passage IDs from this repository.'}
     with genai.Client(api_key=os.environ['GOOGLE_API_KEY'],
                       http_options=types.HttpOptions(timeout=120000,
                           retry_options=types.HttpRetryOptions(attempts=1))) as client:
@@ -196,6 +224,7 @@ def generate(changed, model, *, output=None, feedback=None):
         name = p['repo']
         try:
             item = Summary.model_validate(actual[name]).model_dump() | {'repo': name}
+            item['evidence'] = resolve_evidence(item.pop('passage_ids'), passages[name])
             validate_summary(item, p)
             valid[name] = item
         except (ValueError, KeyError, TypeError) as exc:
@@ -216,7 +245,8 @@ def generate(changed, model, *, output=None, feedback=None):
 
 def summarize(projects, cache, model, generate_fn=generate):
     old = cache.get('entries', {})
-    changed = [p for p in projects if old.get(p['repo'], {}).get('fingerprint') != fingerprint(p, model)]
+    changed = [p for p in projects if old.get(p['repo'], {}).get('reviewed')
+               or old.get(p['repo'], {}).get('fingerprint') != fingerprint(p, model)]
     new = generate_fn(changed, model) if changed else []
     if len(new) != len(changed) or {i['repo'] for i in new} != {p['repo'] for p in changed}:
         expected = {p['repo'] for p in changed}

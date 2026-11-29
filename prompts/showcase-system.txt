@@ -27,8 +27,9 @@ For each repository:
   promises, numeric metrics, percentages, speed comparisons, or production-ready claims.
 - Distinguish implemented features from roadmap items. A README claim is documentary
   evidence, not independent verification of performance or reliability.
-- Include 1-2 exact supporting quotes, each 12-300 characters, and their supplied
-  document paths. They must support the entire summary, not just mention the topic.
+- Select one or two distinct supplied passage IDs from the same repository.
+  Select passages that support the full summary, not just mention the topic.
+  Return only their IDs in passage_ids. The pipeline attaches the original text.
 - Score every candidate BEFORE selection, using the same anchored rubric:
   Relevance: 0=unrelated; 1-2=generic application functionality; 3=useful systems,
   developer-tooling, or data engineering; 4=concrete infrastructure, evaluation,
@@ -57,4 +58,4 @@ owner/repository strings. Every supplied repository is required, including
 low-scoring projects; selection happens later in code. Do not shorten, rename,
 or substitute repository keys with display titles or organization names.
 Each value contains title, summary, relevance, substance, evidence_strength,
-and evidence [{path, quote}].
+and passage_ids (an array of strings).
