@@ -3,15 +3,16 @@
 Render the checked-in example with Python/Pillow and FFmpeg:
 
 ```sh
-uv run --no-project --with pillow==12.0.0 python scripts/render_profile.py
+uv run --no-project --with pillow==12.0.0 python -m scripts.preview_showcase --example
 ```
 
-Open `preview.html` in a browser. At viewport widths up to 600px it selects the
-mobile GIF; above that it selects the desktop GIF. Videos have playback controls.
+Open `out/local-preview/preview.html` in a browser. At viewport widths up to
+600px it selects the mobile GIF. Above that it selects the desktop GIF. Videos
+have playback controls.
 The checked-in storyboard contains manually reviewed, source-backed showcase
 examples; provenance is in `showcase-example.json`. These are not presented as
-live model output. The static introduction, CRT styling, pauses, and ending are
-preserved. Current example duration: 73 seconds.
+live model output. The example storyboard runs for 49 seconds and types at 24
+characters per second.
 
 For the scheduled content-generation and release pipeline, see
 [docs/showcase.md](../../docs/showcase.md). It supplies a generated storyboard:
